@@ -1,7 +1,13 @@
-# Zigbee2MQTT base configuration.
-# Secrets (mqtt user/password/server) are injected via ZIGBEE2MQTT_CONFIG_* env vars from .env.
-# Network identity (network_key, pan_id, ext_pan_id) must remain stable across recreates
-# or paired devices will need to re-join. Treat as semi-private.
+# Zigbee2MQTT base configuration — TEMPLATE. The actual runtime config
+# lives at /opt/zb2mqtt/data/configuration.yaml on the lab host and is
+# managed by z2m itself (it auto-migrates schema, writes new fields, etc.).
+# This file is a reference / first-install template only. Secrets and
+# network identity are NOT included — see notes below.
+#
+# - mqtt.{server,user,password}: injected via ZIGBEE2MQTT_CONFIG_MQTT_*
+#   env vars from .env (see compose.yaml).
+# - network_key / pan_id / ext_pan_id: keep these PRIVATE. Set them on
+#   first install on lab; do not commit to a public repo.
 
 homeassistant: false
 permit_join: false  # set true only when pairing a new device
@@ -26,6 +32,10 @@ advanced:
   availability_timeout: 0
   availability_blocklist: []
   network_channel: 11
+  # Network identity — set once on first run, then DO NOT change (changing
+  # forces every paired device to re-join). Keep secret.
+  # On first run, leave the GENERATE values below. z2m will generate fresh
+  # values and persist them in /opt/zb2mqtt/data/configuration.yaml.
   pan_id: GENERATE
   ext_pan_id: GENERATE
   network_key: GENERATE

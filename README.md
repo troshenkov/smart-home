@@ -1,6 +1,28 @@
 # smart-home
 
-Declarative configuration for the smart-home stack running on `lab` (Rocky Linux 9.7).
+A small, declarative, **self-hosted** smart-home stack: Home Assistant +
+Zigbee2MQTT + Mosquitto + Node-RED + Portainer, deployed via a single
+`docker compose` file to a Linux host on your LAN. No cloud, no vendor
+lock-in, runs comfortably on a low-power machine (the reference host is
+an Intel Celeron N3050 with 4 GiB RAM).
+
+The repo replaces a tangle of one-off `docker run` shell scripts with one
+versioned source of truth. Image versions are pinned by digest so updates
+are deliberate; secrets are encrypted with [`age`](https://github.com/FiloSottile/age)
+so the whole repo can live in a public git host without leaking credentials.
+
+## What this is NOT
+
+- **Not for cloud-only Tuya / Smart Life / Alexa-only devices.** This is a
+  Zigbee + MQTT setup. Tuya WiFi devices need a separate integration
+  (LocalTuya via HACS, or the cloud Tuya integration).
+- **Not opinionated about exposing to the internet.** Default is LAN-only.
+  Pair with [Tailscale](https://tailscale.com) for secure remote access
+  (recommended) or put it behind your own reverse proxy + TLS if you know
+  what you're doing.
+- **Not a turnkey product.** You'll edit `.env`, run a few one-time setup
+  scripts, and pair Zigbee devices yourself. Familiarity with Linux,
+  Docker, and SSH is assumed.
 
 ## Stack
 
@@ -114,4 +136,18 @@ Backups are full tarballs of `/opt/{ha,mqtt5,zb2mqtt,node-red,portainer}` taken
 via a throwaway alpine container (so it can read directories owned by
 container-internal UIDs without sudo).
 
-Retain at least one backup before any update or breaking change.
+A weekly systemd timer (`scripts/install-backup-timer.sh`) takes them
+automatically on lab and keeps the last 14. Mirror them off-host with
+`scripts/pull-backups.sh` from your workstation.
+
+Always run an explicit `./scripts/backup.sh` before any breaking change.
+
+## License
+
+[MIT](LICENSE) — use, modify, redistribute as you like.
+
+## Security
+
+See [`SECURITY.md`](SECURITY.md) for the threat model and how to report
+issues. tl;dr: this is a trusted-LAN homelab project; don't expose the
+ports to the public internet without a TLS reverse proxy + auth.
