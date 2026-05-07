@@ -40,6 +40,12 @@ services:
         chown mosquitto:mosquitto /mosquitto/config/passwd_file
         chmod 0640 /mosquitto/config/passwd_file
         exec mosquitto -c /mosquitto/config/mosquitto.conf
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -u $$MQTT_USERNAME -P $$MQTT_PASSWORD -t '$$SYS/broker/version' -C 1 -W 3 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 
   zb2mqtt:
     # koenkk/zigbee2mqtt :latest = 2.10.0 as of 2026-05-07
@@ -66,6 +72,15 @@ services:
       ZIGBEE2MQTT_CONFIG_PERMIT_JOIN: "false"
       ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN: ${Z2M_FRONTEND_TOKEN}
       ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
+    healthcheck:
+      # node-based TCP probe — z2m image has node but no curl, and the frontend
+      # requires a token (any wget/HEAD without it returns 401 = unhealthy)
+      test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # z2m's full startup (Zigbee adapter init + MQTT + frontend) can take 60-90s
+      start_period: 90s
 
   homeassistant:
     # ghcr.io/home-assistant/home-assistant :stable = 2026.5.0 as of 2026-05-07
@@ -82,6 +97,13 @@ services:
     volumes:
       - ${HOST_DATA_ROOT}/ha/config:/config
       - /run/dbus:/run/dbus:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8123 -o /dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      # HA's first start can take several minutes after a major upgrade — be generous
+      start_period: 120s
 
   nodered:
     # nodered/node-red :latest as of 2026-05-07
@@ -111,3 +133,6 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${HOST_DATA_ROOT}/portainer/data:/data
+    # No healthcheck: portainer's image is scratch-style with only the
+    # portainer binary — no curl/wget/nc/sh available to run a check.
+    # Container state (running vs exited) is the only signal we have.

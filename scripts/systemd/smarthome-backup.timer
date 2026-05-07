@@ -1,0 +1,13 @@
+[Unit]
+Description=Take a smart-home backup weekly (and after boot, if missed)
+
+[Timer]
+# every Sunday at 03:30 local time
+OnCalendar=Sun *-*-* 03:30:00
+# if the timer was missed (host off at 03:30), run as soon as possible after boot
+Persistent=true
+# add jitter so multiple machines don't pile up at the same minute
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

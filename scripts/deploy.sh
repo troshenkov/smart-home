@@ -7,10 +7,18 @@ LAB="${LAB:-dmitry@lab}"
 REMOTE_DIR="${REMOTE_DIR:-/home/dmitry/smart-home}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
-[ -f "$REPO_DIR/.env" ] || {
-  echo "FATAL: $REPO_DIR/.env missing. Run: cp .env.example .env && \$EDITOR .env" >&2
-  exit 1
-}
+if [ ! -f "$REPO_DIR/.env" ]; then
+  if [ -f "$REPO_DIR/.env.age" ] && command -v age >/dev/null && [ -f "$HOME/.config/sops/age/keys.txt" ]; then
+    echo "==> .env missing, decrypting .env.age with age"
+    age -d -i "$HOME/.config/sops/age/keys.txt" "$REPO_DIR/.env.age" > "$REPO_DIR/.env"
+    chmod 0600 "$REPO_DIR/.env"
+  else
+    echo "FATAL: $REPO_DIR/.env missing and cannot decrypt .env.age." >&2
+    echo "  Either: cp .env.example .env && \$EDITOR .env" >&2
+    echo "  Or: install age, restore ~/.config/sops/age/keys.txt, then re-run." >&2
+    exit 1
+  fi
+fi
 
 echo "==> Syncing repo to $LAB:$REMOTE_DIR"
 if command -v rsync >/dev/null && ssh "$LAB" 'command -v rsync >/dev/null'; then

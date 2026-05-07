@@ -1,0 +1,12 @@
+[Unit]
+Description=Smart-home stack backup (tar /opt -> /home/dmitry/backups)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=dmitry
+Group=dmitry
+ExecStart=/home/dmitry/smart-home/scripts/backup-local.sh
+StandardOutput=journal
+StandardError=journal

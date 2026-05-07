@@ -18,17 +18,29 @@ All five run as Docker containers on `lab`, defined declaratively in `compose.ya
 
 On the lab host (one-time):
 ```bash
-sudo ./scripts/init-host.sh
+sudo ./scripts/init-host.sh                # /opt/<svc>/ dirs + ownership
+sudo ./scripts/install-backup-timer.sh     # weekly systemd backup + retention
 ```
-This creates `/opt/{mqtt5,zb2mqtt,ha,node-red,portainer}` and chowns them to your user.
 
-On your workstation:
+On your workstation (one-time):
 ```bash
+# Either: create from example
 cp .env.example .env
-$EDITOR .env                  # fill in MQTT_PASSWORD, DIALOUT_GID, ZIGBEE_DONGLE
-./scripts/deploy.sh           # rsync + docker compose up -d
+$EDITOR .env                  # fill in MQTT_PASSWORD, DIALOUT_GID, ZIGBEE_DONGLE, Z2M_FRONTEND_TOKEN
+
+# Or: decrypt the encrypted .env.age (requires the age private key at
+# ~/.config/sops/age/keys.txt — restore yours from a password manager / paper backup)
+age -d -i ~/.config/sops/age/keys.txt .env.age > .env
+
+# Then deploy:
+./scripts/deploy.sh           # rsync-or-tar + docker compose up -d
 ./scripts/health.sh           # smoke test
 ```
+
+If `.env` doesn't exist when `deploy.sh` runs and `.env.age` does + age is
+installed + key is at `~/.config/sops/age/keys.txt`, deploy.sh
+auto-decrypts. So a fresh checkout on a workstation that has the age key
+is one command away from a working deploy.
 
 ## Layout
 
@@ -42,11 +54,16 @@ smart-home/
 │   └── zigbee2mqtt/configuration.yaml # reference; install once via init-host
 └── scripts/
     ├── init-host.sh           # one-time bootstrap, sudo on lab
-    ├── deploy.sh              # rsync-or-tar + compose up
+    ├── install-backup-timer.sh # one-time, sudo on lab — installs systemd backup timer
+    ├── deploy.sh              # rsync-or-tar + compose up (auto-decrypts .env.age if no .env)
     ├── update.sh              # backup + pull + recreate
-    ├── backup.sh              # tarball /opt to ~/backups/ on lab
+    ├── backup.sh              # ad-hoc backup, run from workstation, scp-style
+    ├── backup-local.sh        # backup that runs on lab (used by systemd timer)
     ├── pull-backups.sh        # scp lab's backups -> workstation (off-host copy)
-    └── health.sh              # smoke-test endpoints
+    ├── health.sh              # smoke-test endpoints
+    └── systemd/
+        ├── smarthome-backup.service
+        └── smarthome-backup.timer
 ```
 
 ## Operations
