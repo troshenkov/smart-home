@@ -9,6 +9,15 @@ name: smarthome
 
 x-tz: &tz America/Los_Angeles
 
+# All services log to systemd journald with their container name as tag.
+# Then `journalctl CONTAINER_NAME=mqtt5` filters that service's stream.
+# journald handles rotation automatically (see /etc/systemd/journald.conf
+# for SystemMaxUse / MaxRetentionSec on lab).
+x-logging: &default-logging
+  driver: journald
+  options:
+    tag: "{{.Name}}"
+
 networks:
   smarthome:
     name: smarthome
@@ -19,6 +28,7 @@ services:
     image: eclipse-mosquitto@sha256:a908c65cc8e67ec9d292ef27c2c0360dbaaee7eb1b935cdd194e67697f15dea1
     container_name: mqtt5
     restart: unless-stopped
+    logging: *default-logging
     networks: [smarthome]
     ports:
       - "1883:1883"
@@ -52,6 +62,7 @@ services:
     image: koenkk/zigbee2mqtt@sha256:e9279e580bb25c512cf6e54c36e215a5cbd2881d1f201cf2a8213a97b14be3d2
     container_name: zb2mqtt
     restart: unless-stopped
+    logging: *default-logging
     depends_on: [mqtt5]
     networks: [smarthome]
     ports:
@@ -87,6 +98,7 @@ services:
     image: ghcr.io/home-assistant/home-assistant@sha256:8edcb16cff8158e87a3a2b48b3bcca05c30dcea0212eb6a2fe940b6d52ed216a
     container_name: homeassistant
     restart: unless-stopped
+    logging: *default-logging
     privileged: true
     depends_on: [mqtt5]
     networks: [smarthome]
@@ -110,6 +122,7 @@ services:
     image: nodered/node-red@sha256:830e56a3a05deed2f4ef6334879a3371f2c93df320f58c518c8648c8eaf64792
     container_name: nodered
     restart: unless-stopped
+    logging: *default-logging
     depends_on: [mqtt5]
     networks: [smarthome]
     ports:
@@ -124,6 +137,7 @@ services:
     image: portainer/portainer-ce@sha256:8d2f5c9fbc5b8490fb3a12efadbad74978e22991911e1db611d8a45871775112
     container_name: portainer
     restart: unless-stopped
+    logging: *default-logging
     networks: [smarthome]
     ports:
       - "8000:8000"
