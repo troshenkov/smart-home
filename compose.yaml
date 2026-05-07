@@ -56,6 +56,7 @@ services:
       ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL: info
       ZIGBEE2MQTT_CONFIG_PERMIT_JOIN: "false"
       ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN: ${Z2M_FRONTEND_TOKEN}
+      ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
 
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-stable}
