@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
-# Quick health probe of all smart-home services. Exit 0 if everything responds, non-zero otherwise.
+# Quick smoke test of all smart-home services. Hits each HTTP endpoint
+# from the workstation, plus a TCP probe of the MQTT broker, and prints
+# container status from lab. Exits 0 when everything responds, non-zero
+# (with a count) on any failure — usable in scripts and CI.
+#
+# Note: deliberately uses `set -uo pipefail` (no -e) so individual probe
+# failures don't abort the whole run; we want the full picture every time.
 set -uo pipefail
 
-LAB="${LAB:-dmitry@lab}"
-HOST="${HOST:-lab}"
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ -f "$REPO_DIR/.env" ]; then
+  set -a; . "$REPO_DIR/.env"; set +a
+fi
+
+LAB="${LAB:-$USER@lab}"
+HOST="${HOST:-${LAB##*@}}"
 
 failed=0
+
+# Probe one HTTP endpoint. We accept either the explicit expected code or
+# any 2xx/3xx — z2m's frontend, for example, returns 401 without a token
+# but 302 to the login page from /, both of which are "alive" signals.
+# Using `|| echo 000` ensures `code` is set even when curl itself fails
+# (DNS, connection refused, timeout) — which becomes our FAIL marker.
 check() {
   local name="$1" url="$2" expect="${3:-200}"
   local code
@@ -25,7 +42,14 @@ check nodered      "http://$HOST:1880" 200
 check portainer    "https://$HOST:9443" 200
 
 echo "==> MQTT broker (1883)"
-if command -v nc >/dev/null && nc -z -w 3 "$HOST" 1883; then
+# Prefer netcat; fall back to bash's built-in /dev/tcp redirection so the
+# probe still works on workstations without nc installed.
+if command -v nc >/dev/null; then
+  nc -z -w 3 "$HOST" 1883 && mqtt_ok=1 || mqtt_ok=0
+else
+  (timeout 3 bash -c "exec 3<>/dev/tcp/$HOST/1883" 2>/dev/null) && mqtt_ok=1 || mqtt_ok=0
+fi
+if [ "$mqtt_ok" = 1 ]; then
   echo "  mqtt5           tcp://$HOST:1883 OK"
 else
   echo "  mqtt5           tcp://$HOST:1883 FAIL"
@@ -35,7 +59,10 @@ fi
 echo "==> Container states"
 ssh "$LAB" "docker ps --format 'table {{.Names}}\t{{.Status}}'"
 
-echo "==> z2m last error (if any)"
-ssh "$LAB" "tail -3 /opt/zb2mqtt/data/log/log.log 2>/dev/null | grep -E 'error|warn' || echo '(no recent errors)'"
+echo "==> z2m recent errors/warnings (if any)"
+# z2m logs to journald (via the journald log driver in compose.yaml). The
+# on-disk log dir uses time-stamped subdirectories — journalctl is easier.
+ssh "$LAB" "journalctl CONTAINER_NAME=zb2mqtt -n 100 --no-pager 2>/dev/null \
+  | grep -iE 'error|warn' | tail -3 || echo '(no recent errors)'"
 
 [[ $failed -eq 0 ]] && echo "==> ALL OK" || { echo "==> $failed FAILURE(S)"; exit 1; }

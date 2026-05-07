@@ -8,8 +8,8 @@ an Intel Celeron N3050 with 4 GiB RAM).
 
 The repo replaces a tangle of one-off `docker run` shell scripts with one
 versioned source of truth. Image versions are pinned by digest so updates
-are deliberate; secrets are encrypted with [`age`](https://github.com/FiloSottile/age)
-so the whole repo can live in a public git host without leaking credentials.
+are deliberate; secrets live in a gitignored `.env` so the rest of the
+repo can live in a public git host without leaking credentials.
 
 ## What this is NOT
 
@@ -36,33 +36,38 @@ so the whole repo can live in a public git host without leaking credentials.
 
 All five run as Docker containers on `lab`, defined declaratively in `compose.yaml`.
 
+> **Naming convention used in this README:** `you@lab` is a placeholder.
+> The scripts default to `$USER@lab`, so add a `Host lab` block to your
+> `~/.ssh/config` (or `LAB=user@host ./scripts/deploy.sh` to override
+> per-invocation). The deploy user's home is assumed to hold
+> `~/smart-home` (the synced repo) and `~/backups` (where backup
+> tarballs land).
+
 ## Quickstart
 
-On the lab host (one-time):
+On the lab host (one-time — clone the repo there first, then run the
+bootstrap scripts; both print the values you'll need to fill into `.env`):
 ```bash
-sudo ./scripts/init-host.sh                # /opt/<svc>/ dirs + ownership
+ssh you@lab
+git clone https://github.com/<you>/smart-home.git ~/smart-home
+cd ~/smart-home
+sudo ./scripts/init-host.sh                # /opt/<svc>/ dirs + ownership; prints DIALOUT_GID, dongle path
 sudo ./scripts/install-backup-timer.sh     # weekly systemd backup + retention
 ```
 
 On your workstation (one-time):
 ```bash
-# Either: create from example
 cp .env.example .env
 $EDITOR .env                  # fill in MQTT_PASSWORD, DIALOUT_GID, ZIGBEE_DONGLE, Z2M_FRONTEND_TOKEN
 
-# Or: decrypt the encrypted .env.age (requires the age private key at
-# ~/.config/sops/age/keys.txt — restore yours from a password manager / paper backup)
-age -d -i ~/.config/sops/age/keys.txt .env.age > .env
-
 # Then deploy:
-./scripts/deploy.sh           # rsync-or-tar + docker compose up -d
+./scripts/deploy.sh           # rsync-or-tar + push configs + docker compose up -d
 ./scripts/health.sh           # smoke test
 ```
 
-If `.env` doesn't exist when `deploy.sh` runs and `.env.age` does + age is
-installed + key is at `~/.config/sops/age/keys.txt`, deploy.sh
-auto-decrypts. So a fresh checkout on a workstation that has the age key
-is one command away from a working deploy.
+`.env` is gitignored — back it up via your password manager or whatever
+you use for personal secrets. Losing it isn't a disaster (regenerate the
+Z2M token, reset the MQTT password), but it's annoying.
 
 ## Layout
 
@@ -72,12 +77,12 @@ smart-home/
 ├── .env.example               # env template (committed)
 ├── .env                       # actual secrets (gitignored)
 ├── config/
-│   ├── mosquitto/mosquitto.conf       # synced to /opt/mqtt5/config/ on deploy
-│   └── zigbee2mqtt/configuration.yaml # reference; install once via init-host
+│   ├── mosquitto/mosquitto.conf       # synced to /opt/mqtt5/config/ on every deploy
+│   └── zigbee2mqtt/configuration.yaml # reference template — z2m generates its own at /opt/zb2mqtt/data/
 └── scripts/
     ├── init-host.sh           # one-time bootstrap, sudo on lab
     ├── install-backup-timer.sh # one-time, sudo on lab — installs systemd backup timer
-    ├── deploy.sh              # rsync-or-tar + compose up (auto-decrypts .env.age if no .env)
+    ├── deploy.sh              # rsync-or-tar + compose up
     ├── update.sh              # backup + pull + recreate
     ├── backup.sh              # ad-hoc backup, run from workstation, scp-style
     ├── backup-local.sh        # backup that runs on lab (used by systemd timer)
@@ -90,25 +95,138 @@ smart-home/
 
 ## Operations
 
+### Day-to-day
+
 ```bash
-# Pull latest images and recreate
+# Pull latest images and recreate (takes a backup first)
 ./scripts/update.sh
 
-# Snapshot all data dirs (before risky changes)
+# Ad-hoc snapshot of all data dirs (run before any risky change)
 ./scripts/backup.sh
 
-# Health check
+# Smoke-test every endpoint from the workstation
 ./scripts/health.sh
 
-# Direct compose access on lab
-ssh dmitry@lab "cd /home/dmitry/smart-home && docker compose <subcommand>"
+# Mirror lab's backups to ~/backup-lab on this workstation
+./scripts/pull-backups.sh
+
+# Direct compose access on lab (logs, ps, exec, restart <svc>, etc.)
+ssh you@lab "cd /home/you/smart-home && docker compose <subcommand>"
+```
+
+### Logs
+
+All container stdout/stderr is tagged into journald with the container
+name. Filter one service:
+
+```bash
+ssh you@lab "journalctl CONTAINER_NAME=mqtt5 -f"           # follow
+ssh you@lab "journalctl CONTAINER_NAME=homeassistant -n 200 --no-pager"
+```
+
+z2m and mosquitto also write per-service log files under `/opt/zb2mqtt/data/log/`
+and `/opt/mqtt5/log/` — handy when journald has rotated and you need
+deeper history.
+
+### Pair a new Zigbee device
+
+`permit_join` is locked off by default, so paired devices can't be
+spoofed and rogue devices can't sneak onto the mesh. Open it briefly,
+pair the device, and let it auto-close:
+
+```bash
+# Open join for 120 seconds (replace creds with your .env values)
+mosquitto_pub -h lab -u "$MQTT_USERNAME" -P "$MQTT_PASSWORD" \
+  -t zigbee2mqtt/bridge/request/permit_join \
+  -m '{"value": true, "time": 120}'
+```
+
+Then put the device into its pairing mode (each device's combo differs;
+see Zigbee2MQTT's [supported devices](https://www.zigbee2mqtt.io/supported-devices/)).
+Watch the join in the z2m frontend at <http://lab:8080> or via:
+
+```bash
+mosquitto_sub -h lab -u "$MQTT_USERNAME" -P "$MQTT_PASSWORD" \
+  -t 'zigbee2mqtt/bridge/event'
+```
+
+`permit_join` reverts to `false` automatically once the timer expires.
+Home Assistant auto-discovery is enabled, so the device shows up under
+Settings → Devices & Services → MQTT within a few seconds of pairing.
+
+### Bump a pinned image version
+
+Image digests in `compose.yaml` are intentionally sticky — bumping is a
+deliberate, reviewable git change.
+
+```bash
+# 1. Pull the desired tag on lab
+ssh you@lab "docker pull eclipse-mosquitto:latest"
+
+# 2. Capture the resulting digest
+ssh you@lab "docker inspect --format '{{index .RepoDigests 0}}' eclipse-mosquitto:latest"
+
+# 3. Edit compose.yaml: paste the new @sha256:... value AND update the
+#    "# image :tag = vX.Y.Z as of YYYY-MM-DD" comment above it.
+# 4. Commit, then:
+./scripts/update.sh   # backs up, pulls, recreates
+./scripts/health.sh   # verify
+```
+
+### Edit secrets (.env)
+
+`.env` is gitignored. Edit it locally and redeploy:
+
+```bash
+$EDITOR .env
+./scripts/deploy.sh
+```
+
+### Rotate the Z2M frontend token
+
+```bash
+# Generate a new token, paste into .env's Z2M_FRONTEND_TOKEN, then:
+openssl rand -hex 24
+$EDITOR .env
+./scripts/deploy.sh
+# Open http://lab:8080?token=<new> in each browser to re-authenticate.
+```
+
+### Restore from a backup
+
+```bash
+# 1. Stop the stack
+ssh you@lab "cd ~/smart-home && docker compose down"
+
+# 2. Move only the smart-home subtrees aside (NOT all of /opt — other
+#    apps may live there too). This becomes your safety net.
+ssh you@lab 'sudo mkdir -p /opt.before-restore && \
+  for d in ha mqtt5 zb2mqtt node-red portainer; do \
+    [ -e "/opt/$d" ] && sudo mv "/opt/$d" /opt.before-restore/; \
+  done'
+
+# 3. Extract the chosen tarball (only contains those five subtrees)
+ssh you@lab "sudo tar xzf ~/backups/smart-home-YYYY-MM-DD_HHMM.tar.gz -C /opt"
+
+# 4. Re-apply ownership for the deploy user (skips /opt/ha by design)
+ssh you@lab "cd ~/smart-home && sudo ./scripts/init-host.sh"
+
+# 5. Bring it back up
+./scripts/deploy.sh
+./scripts/health.sh
+
+# 6. Once you've verified everything works, drop the safety copy
+ssh you@lab "sudo rm -rf /opt.before-restore"
 ```
 
 ## Inter-service connectivity
 
-Services share the `smarthome` Docker network. Each container can reach the others
-by service name — e.g., zigbee2mqtt connects to `mqtt://mqtt5:1883`, not `localhost`
-or `172.17.0.1`. This is more robust than the previous setup.
+All services share the `smarthome` user-defined Docker network, so each
+container reaches the others by service name — e.g. zigbee2mqtt connects
+to `mqtt://mqtt5:1883`, Home Assistant configures the MQTT integration
+with broker `mqtt5`. Service-name DNS works on user-defined networks but
+NOT on Docker's default bridge, which is why `compose.yaml` declares its
+own network rather than relying on the default.
 
 ## Why z2m and not HA's ZHA integration
 

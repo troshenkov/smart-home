@@ -1,16 +1,30 @@
-# Zigbee2MQTT base configuration — TEMPLATE. The actual runtime config
-# lives at /opt/zb2mqtt/data/configuration.yaml on the lab host and is
-# managed by z2m itself (it auto-migrates schema, writes new fields, etc.).
-# This file is a reference / first-install template only. Secrets and
-# network identity are NOT included — see notes below.
+# Zigbee2MQTT base configuration — TEMPLATE / REFERENCE ONLY.
 #
-# - mqtt.{server,user,password}: injected via ZIGBEE2MQTT_CONFIG_MQTT_*
-#   env vars from .env (see compose.yaml).
-# - network_key / pan_id / ext_pan_id: keep these PRIVATE. Set them on
-#   first install on lab; do not commit to a public repo.
+# This file is NOT what z2m reads at runtime. The live config lives at
+# /opt/zb2mqtt/data/configuration.yaml on the lab host, which z2m owns
+# end-to-end: it auto-migrates schema across upgrades, writes out paired
+# devices, persists generated network identity, and so on. Editing this
+# file in the repo and re-deploying will NOT update the running config
+# (deploy.sh doesn't sync it). Treat this as documentation of the
+# intended baseline for a fresh install.
+#
+# Secrets and runtime overrides are deliberately split out:
+#  - mqtt.{server,user,password} are injected via ZIGBEE2MQTT_CONFIG_MQTT_*
+#    env vars in compose.yaml so credentials never land in this file.
+#  - network_key / pan_id / ext_pan_id are the cryptographic identity of
+#    your Zigbee mesh. Anyone with those can decrypt every Zigbee message
+#    and impersonate the coordinator. Keep them PRIVATE; do not commit
+#    the live configuration.yaml to a public repo. Set them once at first
+#    install (or let z2m generate them — see GENERATE below) and leave
+#    them alone forever after — changing them forces every paired device
+#    to re-join from scratch.
 
-homeassistant: false
-permit_join: false  # set true only when pairing a new device
+# Note: compose.yaml sets ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED=true,
+# which overrides whatever's here at runtime. The value below matches the
+# env override so the file is self-consistent if someone reads it without
+# also reading compose.yaml.
+homeassistant: true
+permit_join: false  # flip to true only while pairing a new device, then back to false
 
 mqtt:
   base_topic: zigbee2mqtt
@@ -18,6 +32,10 @@ mqtt:
   # server / user / password injected by ZIGBEE2MQTT_CONFIG_MQTT_* env vars
 
 serial:
+  # /dev/ttyUSB0 inside the container = the by-id symlink on the host
+  # (see compose.yaml's `devices:` mapping). 115200 baud + adapter `ember`
+  # is the right combination for the Sonoff Plus-E running NCP firmware.
+  # See docs/dongle-firmware-flashing.md if z2m fails to talk to it.
   port: /dev/ttyUSB0
   baudrate: 115200
   adapter: ember
@@ -31,17 +49,24 @@ advanced:
   legacy_availability_payload: false
   availability_timeout: 0
   availability_blocklist: []
+  # Channel 11 is z2m's default. Channels 11/15/20/25 avoid the worst
+  # 2.4 GHz Wi-Fi overlap; if you see lots of route loss after pairing,
+  # switching to 25 (and re-pairing) is a common remedy.
   network_channel: 11
-  # Network identity — set once on first run, then DO NOT change (changing
-  # forces every paired device to re-join). Keep secret.
-  # On first run, leave the GENERATE values below. z2m will generate fresh
-  # values and persist them in /opt/zb2mqtt/data/configuration.yaml.
+  # On first run, leave these as GENERATE. z2m will generate fresh values
+  # on startup and persist them into /opt/zb2mqtt/data/configuration.yaml,
+  # then never change them again. See top-of-file comment for why these
+  # are sensitive.
   pan_id: GENERATE
   ext_pan_id: GENERATE
   network_key: GENERATE
 
 frontend:
   port: 8080
+  # Bind on all interfaces inside the container; the host-side port mapping
+  # (compose.yaml: 8080:8080) controls actual reachability. The frontend
+  # is also gated by ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN — see
+  # SECURITY.md and the .env.example entry for Z2M_FRONTEND_TOKEN.
   host: 0.0.0.0
 
 device_options:

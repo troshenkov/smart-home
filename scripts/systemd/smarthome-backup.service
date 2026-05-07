@@ -1,12 +1,14 @@
+# Template — install-backup-timer.sh substitutes __USER__ with the
+# invoking sudo user before writing this to /etc/systemd/system/.
 [Unit]
-Description=Smart-home stack backup (tar /opt -> /home/dmitry/backups)
+Description=Smart-home stack backup (tar /opt -> /home/__USER__/backups)
 Wants=docker.service
 After=docker.service
 
 [Service]
 Type=oneshot
-User=dmitry
-Group=dmitry
-ExecStart=/home/dmitry/smart-home/scripts/backup-local.sh
+User=__USER__
+Group=__USER__
+ExecStart=/home/__USER__/smart-home/scripts/backup-local.sh
 StandardOutput=journal
 StandardError=journal

@@ -37,14 +37,14 @@ No CLI, no permission dance.
 
 ```bash
 # stop z2m so it releases the serial port
-ssh dmitry@lab "cd ~/smart-home && docker compose stop zb2mqtt"
+ssh you@lab "cd ~/smart-home && docker compose stop zb2mqtt"
 
 # fetch firmware (replace VERSION when bumping)
-ssh dmitry@lab "wget -O /tmp/ncp-uart-hw.gbl \
+ssh you@lab "wget -O /tmp/ncp-uart-hw.gbl \
   https://github.com/darkxst/silabs-firmware-builder/raw/main/firmware_builds/zbdonglee/ncp-uart-hw-v7.4.5.0-zbdonglee-115200.gbl"
 
 # flash via a throwaway python container (no host pollution)
-ssh dmitry@lab "docker run --rm -i \
+ssh you@lab "docker run --rm -i \
   --device /dev/ttyUSB0 \
   -v /tmp:/work \
   python:3.12-alpine sh -c '\
@@ -53,7 +53,7 @@ ssh dmitry@lab "docker run --rm -i \
       flash --firmware /work/ncp-uart-hw.gbl'"
 
 # back up and clean up
-ssh dmitry@lab "rm /tmp/ncp-uart-hw.gbl && cd ~/smart-home && docker compose up -d zb2mqtt"
+ssh you@lab "rm /tmp/ncp-uart-hw.gbl && cd ~/smart-home && docker compose up -d zb2mqtt"
 ```
 
 The flasher auto-triggers bootloader mode via DTR/RTS on the Plus-E

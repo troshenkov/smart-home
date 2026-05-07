@@ -12,29 +12,61 @@ Advisory on this repo, or email the maintainer directly.
 ## Threat model assumed by these defaults
 
 This stack is designed for a **trusted LAN** plus optional Tailscale for
-remote access. Specifically:
+remote access. Anyone with packet-level access to your LAN is treated as
+trusted; anyone outside it is treated as hostile. Concretely:
 
-- All service ports bind `0.0.0.0` and listen on the LAN. There's no TLS
-  on most endpoints by default.
-- MQTT credentials are protected on disk (encrypted `.env` via `age`)
-  but transit the local network in plaintext.
-- The Zigbee dongle's NCP firmware is trusted. Only one Zigbee
-  coordinator owns the network.
-- Home Assistant runs `privileged: true` because it needs USB / D-Bus
-  access for some integrations. If you don't need those, drop the flag.
+- **All service ports bind `0.0.0.0`** and accept connections from any
+  host on the LAN. There's no TLS on most endpoints by default — adding
+  TLS to MQTT and HTTP would be the first hardening step if you ever
+  share the LAN with untrusted devices (rented apartment, IoT segment
+  you don't control, conference Wi-Fi).
+- **MQTT credentials transit the LAN in plaintext.** The `.env` file
+  holding them is gitignored, but every MQTT publish/subscribe carries
+  the username/password (and message payloads) unencrypted over TCP/1883.
+  Anyone running tcpdump on the LAN can capture them.
+- **The Zigbee dongle's NCP firmware is trusted.** We don't validate
+  signatures on flashed firmware (see `docs/dongle-firmware-flashing.md`)
+  and we trust that exactly one coordinator owns the Zigbee network.
+  A second device in coordinator mode on the same channel could disrupt
+  the mesh.
+- **Home Assistant runs `privileged: true`** because its supported deploy
+  pattern needs USB hotplug, BlueZ over D-Bus, and direct hwmon access
+  for several integrations. The trade-off: a HA compromise gives the
+  attacker root-equivalent access to the host. If your install doesn't
+  use any privileged integrations, drop the flag in `compose.yaml` and
+  pass only the specific devices/caps you actually need.
+- **Portainer has access to `/var/run/docker.sock`**, which is equivalent
+  to root on the host. The Portainer admin login is the only thing
+  protecting that. Use a strong password and never expose 9443 to the
+  public internet.
 
 If you intend to expose any of these services to the public internet,
 **don't** without first putting them behind a reverse proxy with TLS and
-strong authentication, and review each service's hardening guide.
+strong authentication (or, easier, just use Tailscale and skip the
+public exposure entirely). And in either case, review each upstream
+service's hardening guide before committing.
 
 ## Known sharp edges
 
-- `secrets.yaml` on the lab host holds plaintext MQTT credentials. It's
-  only readable by the HA container's user but isn't encrypted at rest.
-- The Zigbee `network_key` lives in `/opt/zb2mqtt/data/configuration.yaml`
-  on the lab host (managed by z2m). Treat the `/opt/zb2mqtt/data`
+- **Plaintext secrets in HA's `secrets.yaml`.** Home Assistant's
+  `/config/secrets.yaml` (on lab: `/opt/ha/config/secrets.yaml`) holds
+  MQTT credentials and any other secret HA references. It's readable
+  only by the HA container's user, but it isn't encrypted at rest. A
+  host-level compromise reads it directly.
+- **The Zigbee `network_key` lives on disk in plaintext.** It's stored
+  in `/opt/zb2mqtt/data/configuration.yaml` (managed by z2m itself; not
+  this repo's reference template). Treat the entire `/opt/zb2mqtt/data`
   directory as sensitive — anyone with read access can decrypt your
-  Zigbee mesh.
-- Backups under `/home/dmitry/backups/` are unencrypted tarballs of
-  everything in `/opt`. Move them off-host promptly (the
-  `pull-backups.sh` script does this).
+  Zigbee mesh and inject crafted Zigbee frames.
+- **Backups are unencrypted tarballs.** The lab-side directory
+  (`~/backups/` for the deploy user) and the workstation mirror at
+  `~/backup-lab/` contain full snapshots of everything under `/opt`,
+  including the Zigbee network key, HA's `secrets.yaml`, and the
+  regenerated MQTT password file. Move them off-host promptly
+  (`scripts/pull-backups.sh` mirrors them to the workstation), and
+  consider encrypting them (e.g. `gpg`, `age`) before uploading to
+  shared/cloud storage.
+- **Z2M frontend auth is a shared bearer token.** The frontend is gated
+  by `Z2M_FRONTEND_TOKEN` (single token, stored in browser localStorage
+  after `?token=…`). Rotate it by changing `.env`, redeploying, and
+  re-authenticating in each browser. There's no per-user revocation.

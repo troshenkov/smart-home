@@ -1,23 +1,37 @@
 name: smarthome
 
-# Images are pinned by digest. To bump a version: pull the desired tag on
-# lab (e.g. `docker pull eclipse-mosquitto:latest`), capture the new digest
-# (`docker inspect --format '{{index .RepoDigests 0}}' eclipse-mosquitto:latest`),
-# paste it in below, redeploy, and verify. The comment above each image
-# records the human-readable version that digest corresponds to at the time
-# of pinning.
+# Images are pinned by digest (not tag) so a `docker compose pull` cannot
+# silently swap in a new upstream build between deploys — supply-chain
+# updates are deliberate, reviewable, and revertable via git.
+#
+# To bump a version:
+#   1. On lab: `docker pull eclipse-mosquitto:latest`
+#   2. Capture the new digest:
+#      `docker inspect --format '{{index .RepoDigests 0}}' eclipse-mosquitto:latest`
+#   3. Paste it below (replacing the @sha256:... portion).
+#   4. `./scripts/update.sh` to redeploy, then `./scripts/health.sh` to verify.
+# The `# image :tag = vX.Y.Z as of YYYY-MM-DD` comment above each image
+# records the human-readable version that digest pointed at when pinned —
+# it has no runtime effect, it's just for humans reading diffs.
 
+# Single source of truth for timezone — anchored here and referenced as
+# `*tz` from each service so a date change is one-line.
 x-tz: &tz America/Los_Angeles
 
-# All services log to systemd journald with their container name as tag.
-# Then `journalctl CONTAINER_NAME=mqtt5` filters that service's stream.
-# journald handles rotation automatically (see /etc/systemd/journald.conf
-# for SystemMaxUse / MaxRetentionSec on lab).
+# All services log to systemd journald with the container name as tag.
+# Filter one service's stream with `journalctl CONTAINER_NAME=mqtt5`.
+# journald handles rotation centrally (see /etc/systemd/journald.conf for
+# SystemMaxUse / MaxRetentionSec on lab) — we don't need per-container
+# log-rotation config in compose, and we get unified search across services.
 x-logging: &default-logging
   driver: journald
   options:
     tag: "{{.Name}}"
 
+# Dedicated user-defined bridge so containers can talk to each other by
+# service name (e.g. zb2mqtt → `mqtt://mqtt5:1883`) instead of
+# host-network IPs. Docker's default bridge does NOT provide DNS-based
+# service discovery — that's why this network exists.
 networks:
   smarthome:
     name: smarthome
@@ -41,6 +55,11 @@ services:
       - ${HOST_DATA_ROOT}/mqtt5/config:/mosquitto/config
       - ${HOST_DATA_ROOT}/mqtt5/data:/mosquitto/data
       - ${HOST_DATA_ROOT}/mqtt5/log:/mosquitto/log
+    # Bootstrap the password file from env vars on every start so the broker's
+    # credentials always match what's in .env. Re-creating the file each time
+    # is intentional: the source of truth is .env, not the on-disk passwd_file.
+    # `$$VAR` escapes compose interpolation so the variable is expanded by the
+    # in-container shell, not by compose.
     command:
       - sh
       - -c
@@ -67,12 +86,23 @@ services:
     networks: [smarthome]
     ports:
       - "8080:8080"
+    # The container's `node` user must be in the host's dialout group to
+    # read /dev/ttyUSB0. DIALOUT_GID is the host's numeric GID for that
+    # group (Debian/Ubuntu: usually 20, RHEL/Fedora: usually 18). Set it
+    # in .env from `getent group dialout | cut -d: -f3` on lab.
     group_add:
       - "${DIALOUT_GID}"
+    # Map the dongle's stable by-id symlink (survives replug/kernel
+    # updates) to the conventional /dev/ttyUSB0 inside the container.
+    # Using by-id avoids the "ttyUSB0 vs ttyUSB1" race when a second USB
+    # serial device is plugged in.
     devices:
       - "${ZIGBEE_DONGLE}:/dev/ttyUSB0"
     volumes:
       - ${HOST_DATA_ROOT}/zb2mqtt/data:/app/data
+      # z2m reads udev to discover the adapter and resolve by-id symlinks.
+      # Without this mount, the container can see /dev/ttyUSB0 but not its
+      # vendor/product metadata, which breaks adapter auto-detection.
       - /run/udev:/run/udev:ro
     environment:
       TZ: *tz
@@ -99,6 +129,11 @@ services:
     container_name: homeassistant
     restart: unless-stopped
     logging: *default-logging
+    # privileged is required by HA's recommended container deploy: it needs
+    # USB hotplug, Bluetooth (BlueZ over D-Bus), and direct hwmon access for
+    # several integrations. If your install doesn't use any of those, you
+    # can drop this flag and pass only the specific devices/caps you need.
+    # See SECURITY.md "Threat model" for the trade-off.
     privileged: true
     depends_on: [mqtt5]
     networks: [smarthome]
@@ -108,6 +143,9 @@ services:
       TZ: *tz
     volumes:
       - ${HOST_DATA_ROOT}/ha/config:/config
+      # Read-only D-Bus socket so HA's BlueZ / systemd integrations can
+      # talk to the host. Read-only is enough — HA only needs to call,
+      # not mutate, the bus.
       - /run/dbus:/run/dbus:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8123 -o /dev/null || exit 1"]
@@ -118,7 +156,7 @@ services:
       start_period: 120s
 
   nodered:
-    # nodered/node-red :latest as of 2026-05-07
+    # nodered/node-red :latest as of 2026-05-07 (check `docker inspect` for the resolved version)
     image: nodered/node-red@sha256:830e56a3a05deed2f4ef6334879a3371f2c93df320f58c518c8648c8eaf64792
     container_name: nodered
     restart: unless-stopped
@@ -145,8 +183,13 @@ services:
     environment:
       TZ: *tz
     volumes:
+      # docker.sock = full root on the host (anyone who can reach Portainer's
+      # UI can launch privileged containers, mount /, exfiltrate everything).
+      # That's why Portainer must stay LAN-only / behind Tailscale, never
+      # exposed to the public internet without auth + TLS in front.
       - /var/run/docker.sock:/var/run/docker.sock
       - ${HOST_DATA_ROOT}/portainer/data:/data
-    # No healthcheck: portainer's image is scratch-style with only the
-    # portainer binary — no curl/wget/nc/sh available to run a check.
-    # Container state (running vs exited) is the only signal we have.
+    # No healthcheck: Portainer's image is built FROM scratch and contains
+    # only the portainer binary — no curl, wget, nc, or even sh to run a
+    # probe. Container state (running vs exited) is the only signal we have;
+    # Portainer's own UI is the human-facing health indicator.

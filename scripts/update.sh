@@ -1,11 +1,26 @@
 #!/usr/bin/env bash
-# Pull newest images and recreate the stack on the lab host.
-# Take a backup first.
+# Update workflow: take a backup, pull new images, recreate the stack.
+# Backup first is non-negotiable — image upgrades occasionally migrate
+# on-disk schema (HA does this on majors), and a rollback is only viable
+# if you have a tarball from before the change.
+#
+# Note: this script obeys the digest pins in compose.yaml, so `compose
+# pull` only fetches what's actually pinned. To pull a NEWER version you
+# must edit the digest in compose.yaml first; see that file's top
+# comment for the procedure.
 set -euo pipefail
 
-LAB="${LAB:-dmitry@lab}"
-REMOTE_DIR="${REMOTE_DIR:-/home/dmitry/smart-home}"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+
+# Workstation-side overrides from .env (see scripts/deploy.sh for rationale).
+if [ -f "$REPO_DIR/.env" ]; then
+  set -a; . "$REPO_DIR/.env"; set +a
+fi
+
+LAB="${LAB:-$USER@lab}"
+LAB_USER="${LAB_USER:-${LAB%%@*}}"
+REMOTE_DIR="${REMOTE_DIR:-/home/${LAB_USER}/smart-home}"
 
 echo "==> Step 1/3: backup"
 "$SCRIPT_DIR/backup.sh"
