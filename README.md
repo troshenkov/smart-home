@@ -87,9 +87,9 @@ If you want to migrate to HA's native ZHA integration instead, you'd need to:
 
 - The Sonoff Plus-E NCP firmware shipped on older units may handshake-fail with
   current zigbee-herdsman versions (symptoms: `ASH_NCP_FATAL_ERROR`,
-  `RESET_SOFTWARE`). Fix is to flash newer NCP firmware (e.g.
-  `ncp-uart-hw-v7.4.5.0-zbdonglee-115200.gbl`) using the BSL button + a flasher.
-  See `docs/dongle-firmware.md` (TODO).
+  `RESET_SOFTWARE`). Fix is to flash newer NCP firmware. Three methods (z2m UI,
+  `universal-silabs-flasher` CLI, manual BSL button) are documented in
+  [`docs/dongle-firmware-flashing.md`](docs/dongle-firmware-flashing.md).
 
 ## Backups
 
