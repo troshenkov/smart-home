@@ -13,17 +13,31 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 }
 
 echo "==> Syncing repo to $LAB:$REMOTE_DIR"
-rsync -av --delete \
-  --exclude='.git/' \
-  --exclude='backups/' \
-  --exclude='*.bak*' \
-  "$REPO_DIR/" "$LAB:$REMOTE_DIR/"
+if command -v rsync >/dev/null && ssh "$LAB" 'command -v rsync >/dev/null'; then
+  rsync -av --delete \
+    --exclude='.git/' \
+    --exclude='backups/' \
+    --exclude='*.bak*' \
+    "$REPO_DIR/" "$LAB:$REMOTE_DIR/"
+else
+  echo "  rsync unavailable — falling back to tar over ssh"
+  ssh "$LAB" "mkdir -p '$REMOTE_DIR'"
+  tar -C "$REPO_DIR" --exclude='.git' --exclude='backups' --exclude='*.bak*' -czf - . \
+    | ssh "$LAB" "tar -C '$REMOTE_DIR' -xzf -"
+fi
 
-echo "==> Installing mosquitto.conf into /opt/mqtt5/config (requires writable dir; run init-host.sh once)"
-ssh "$LAB" "install -m 0644 '$REMOTE_DIR/config/mosquitto/mosquitto.conf' /opt/mqtt5/config/mosquitto.conf"
+echo "==> Removing pre-compose containers (no-op if already managed by compose)"
+ssh "$LAB" "for c in mqtt5 zb2mqtt homeassistant nodered portainer; do
+  proj=\$(docker inspect \$c --format '{{index .Config.Labels \"com.docker.compose.project\"}}' 2>/dev/null || true)
+  if [ \"\$proj\" = smarthome ]; then
+    echo \"  \$c already compose-managed, leaving for compose to handle\"
+  else
+    docker rm -f \$c >/dev/null 2>&1 && echo \"  removed legacy container: \$c\" || true
+  fi
+done"
 
-echo "==> docker compose pull && up -d"
-ssh -t "$LAB" "cd '$REMOTE_DIR' && docker compose pull && docker compose up -d"
+echo "==> docker compose up -d"
+ssh "$LAB" "cd '$REMOTE_DIR' && docker compose up -d"
 
 echo "==> Status:"
 ssh "$LAB" "cd '$REMOTE_DIR' && docker compose ps"

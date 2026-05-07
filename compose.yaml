@@ -27,8 +27,11 @@ services:
       - sh
       - -c
       - |
-        mosquitto_passwd -b -c /mosquitto/config/passwd_file "$$MQTT_USERNAME" "$$MQTT_PASSWORD" \
-          && exec mosquitto -c /mosquitto/config/mosquitto.conf
+        rm -f /mosquitto/config/passwd_file
+        mosquitto_passwd -b -c /mosquitto/config/passwd_file "$$MQTT_USERNAME" "$$MQTT_PASSWORD" || exit 1
+        chown mosquitto:mosquitto /mosquitto/config/passwd_file
+        chmod 0640 /mosquitto/config/passwd_file
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
 
   zb2mqtt:
     image: koenkk/zigbee2mqtt:latest
@@ -50,6 +53,7 @@ services:
       ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mqtt5:1883
       ZIGBEE2MQTT_CONFIG_MQTT_USER: ${MQTT_USERNAME}
       ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD}
+      ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL: info
 
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-stable}
