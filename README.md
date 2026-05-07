@@ -42,9 +42,10 @@ smart-home/
 │   └── zigbee2mqtt/configuration.yaml # reference; install once via init-host
 └── scripts/
     ├── init-host.sh           # one-time bootstrap, sudo on lab
-    ├── deploy.sh              # rsync + compose up
+    ├── deploy.sh              # rsync-or-tar + compose up
     ├── update.sh              # backup + pull + recreate
-    ├── backup.sh              # tarball /opt to ~/backups/
+    ├── backup.sh              # tarball /opt to ~/backups/ on lab
+    ├── pull-backups.sh        # scp lab's backups -> workstation (off-host copy)
     └── health.sh              # smoke-test endpoints
 ```
 
