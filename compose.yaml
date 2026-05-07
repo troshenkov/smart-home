@@ -54,6 +54,7 @@ services:
       ZIGBEE2MQTT_CONFIG_MQTT_USER: ${MQTT_USERNAME}
       ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD}
       ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL: info
+      ZIGBEE2MQTT_CONFIG_PERMIT_JOIN: "false"
 
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-stable}
