@@ -1,0 +1,14 @@
+.env
+*.bak
+*.bak.*
+backup-*/
+backups/
+config/zigbee2mqtt/database.db*
+config/zigbee2mqtt/coordinator_backup.json
+config/zigbee2mqtt/state.json
+config/zigbee2mqtt/log/
+config/mosquitto/passwd_file
+config/mosquitto/passwords
+config/mosquitto/data/
+config/mosquitto/log/
+.DS_Store

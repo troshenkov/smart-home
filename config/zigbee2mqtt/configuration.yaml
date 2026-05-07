@@ -1,0 +1,38 @@
+# Zigbee2MQTT base configuration.
+# Secrets (mqtt user/password/server) are injected via ZIGBEE2MQTT_CONFIG_* env vars from .env.
+# Network identity (network_key, pan_id, ext_pan_id) must remain stable across recreates
+# or paired devices will need to re-join. Treat as semi-private.
+
+homeassistant: false
+permit_join: false  # set true only when pairing a new device
+
+mqtt:
+  base_topic: zigbee2mqtt
+  include_device_information: true
+  # server / user / password injected by ZIGBEE2MQTT_CONFIG_MQTT_* env vars
+
+serial:
+  port: /dev/ttyUSB0
+  baudrate: 115200
+  adapter: ember
+
+advanced:
+  log_level: info
+  log_directory: /app/data/log
+  cache_state: true
+  legacy_api: false
+  homeassistant_legacy_entity_attributes: false
+  legacy_availability_payload: false
+  availability_timeout: 0
+  availability_blocklist: []
+  network_channel: 11
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  network_key: GENERATE
+
+frontend:
+  port: 8080
+  host: 0.0.0.0
+
+device_options:
+  legacy: false

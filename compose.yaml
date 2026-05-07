@@ -1,0 +1,94 @@
+name: smarthome
+
+x-tz: &tz America/Los_Angeles
+
+networks:
+  smarthome:
+    name: smarthome
+
+services:
+  mqtt5:
+    image: eclipse-mosquitto:latest
+    container_name: mqtt5
+    restart: unless-stopped
+    networks: [smarthome]
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    environment:
+      TZ: *tz
+      MQTT_USERNAME: ${MQTT_USERNAME}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    volumes:
+      - ${HOST_DATA_ROOT}/mqtt5/config:/mosquitto/config
+      - ${HOST_DATA_ROOT}/mqtt5/data:/mosquitto/data
+      - ${HOST_DATA_ROOT}/mqtt5/log:/mosquitto/log
+    command:
+      - sh
+      - -c
+      - |
+        mosquitto_passwd -b -c /mosquitto/config/passwd_file "$$MQTT_USERNAME" "$$MQTT_PASSWORD" \
+          && exec mosquitto -c /mosquitto/config/mosquitto.conf
+
+  zb2mqtt:
+    image: koenkk/zigbee2mqtt:latest
+    container_name: zb2mqtt
+    restart: unless-stopped
+    depends_on: [mqtt5]
+    networks: [smarthome]
+    ports:
+      - "8080:8080"
+    group_add:
+      - "${DIALOUT_GID}"
+    devices:
+      - "${ZIGBEE_DONGLE}:/dev/ttyUSB0"
+    volumes:
+      - ${HOST_DATA_ROOT}/zb2mqtt/data:/app/data
+      - /run/udev:/run/udev:ro
+    environment:
+      TZ: *tz
+      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mqtt5:1883
+      ZIGBEE2MQTT_CONFIG_MQTT_USER: ${MQTT_USERNAME}
+      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD}
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-stable}
+    container_name: homeassistant
+    restart: unless-stopped
+    privileged: true
+    depends_on: [mqtt5]
+    networks: [smarthome]
+    ports:
+      - "8123:8123"
+    environment:
+      TZ: *tz
+    volumes:
+      - ${HOST_DATA_ROOT}/ha/config:/config
+      - /run/dbus:/run/dbus:ro
+
+  nodered:
+    image: nodered/node-red:latest
+    container_name: nodered
+    restart: unless-stopped
+    depends_on: [mqtt5]
+    networks: [smarthome]
+    ports:
+      - "1880:1880"
+    environment:
+      TZ: *tz
+    volumes:
+      - ${HOST_DATA_ROOT}/node-red/data:/data
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    restart: unless-stopped
+    networks: [smarthome]
+    ports:
+      - "8000:8000"
+      - "9443:9443"
+    environment:
+      TZ: *tz
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOST_DATA_ROOT}/portainer/data:/data
