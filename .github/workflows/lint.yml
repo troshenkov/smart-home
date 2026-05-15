@@ -1,0 +1,39 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only — this workflow only inspects the tree
+permissions:
+  contents: read
+
+# A new push to the same PR/branch cancels any in-flight run
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Validates compose.yaml: env interpolation resolves, service names
+      # are unique, network/volume references are consistent, healthchecks
+      # parse. .env.example provides placeholder values so we don't need
+      # any secrets in CI.
+      - name: docker compose config
+        run: docker compose --env-file .env.example config --quiet
+
+      # Catches shell pitfalls (unquoted vars, broken redirects, missing -r
+      # on read, etc.). shellcheck is pre-installed on ubuntu-latest.
+      #
+      # -S warning filters out info-level noise we accept by design:
+      #   SC1091 (info)  — `. .env` not resolvable at lint time (always true here)
+      #   SC2012 (info)  — `ls -1t` is the simplest way to time-sort backups
+      #   SC2015 (info)  — `A && B || C` pattern in health.sh is intentional
+      #   SC2029 (info)  — `ssh "$HOST" "...$VAR..."` expands client-side by design
+      - name: shellcheck
+        run: shellcheck -S warning scripts/*.sh

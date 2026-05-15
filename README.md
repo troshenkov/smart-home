@@ -1,5 +1,7 @@
 # smart-home
 
+[![lint](https://github.com/troshenkov/smart-home/actions/workflows/lint.yml/badge.svg)](https://github.com/troshenkov/smart-home/actions/workflows/lint.yml)
+
 A small, declarative, **self-hosted** smart-home stack: Home Assistant +
 Zigbee2MQTT + Mosquitto + Node-RED + Portainer, deployed via a single
 `docker compose` file to a Linux host on your LAN. No cloud, no vendor
