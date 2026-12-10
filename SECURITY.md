@@ -38,7 +38,10 @@ trusted; anyone outside it is treated as hostile. Concretely:
 - **Portainer has access to `/var/run/docker.sock`**, which is equivalent
   to root on the host. The Portainer admin login is the only thing
   protecting that. Use a strong password and never expose 9443 to the
-  public internet.
+  public internet. Since 2026-12-09 it is published on the box's loopback
+  only (`127.0.0.1:9443`), so devices on the LAN can't reach it either;
+  use an SSH tunnel: `ssh -N -L 9443:127.0.0.1:9443 lab`. Port 8000 (Edge
+  agent) is not published.
 
 If you intend to expose any of these services to the public internet,
 **don't** without first putting them behind a reverse proxy with TLS and

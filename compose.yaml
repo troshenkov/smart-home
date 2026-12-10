@@ -177,9 +177,12 @@ services:
     restart: unless-stopped
     logging: *default-logging
     networks: [smarthome]
+    # Loopback only: docker.sock makes Portainer root on the host, so its UI must not be
+    # reachable from the LAN (guest phones, IoT devices). Open it from the workstation with
+    #   ssh -N -L 9443:127.0.0.1:9443 lab   then https://localhost:9443
+    # 8000 (Edge agent tunnel) is not published: no Edge agents are used.
     ports:
-      - "8000:8000"
-      - "9443:9443"
+      - "127.0.0.1:9443:9443"
     environment:
       TZ: *tz
     volumes:

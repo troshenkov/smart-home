@@ -34,7 +34,7 @@ repo can live in a public git host without leaking credentials.
 | `zb2mqtt` (zigbee2mqtt) | 8080 | Zigbee ↔ MQTT bridge, owns the Sonoff dongle |
 | `homeassistant` | 8123 | Automation hub, talks to z2m via MQTT |
 | `nodered` | 1880 | Flow-based automation |
-| `portainer` | 8000, 9443 | Docker management UI |
+| `portainer` | 9443 on 127.0.0.1 only | Docker management UI. Open with `ssh -N -L 9443:127.0.0.1:9443 lab`, then https://localhost:9443 |
 
 All five run as Docker containers on `lab`, defined declaratively in `compose.yaml`.
 
