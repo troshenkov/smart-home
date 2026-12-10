@@ -39,7 +39,14 @@ echo "==> HTTP endpoints"
 check homeassistant "http://$HOST:8123" 200
 check zb2mqtt      "http://$HOST:8080" 200
 check nodered      "http://$HOST:1880" 200
-check portainer    "https://$HOST:9443" 200
+# Portainer listens on the box's loopback only, so probe it from the box.
+code="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$LAB" "curl -ks -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1:9443" 2>/dev/null || echo 000)"
+if [[ "$code" =~ ^[23] ]]; then
+  printf "  %-15s %s -> %s OK\n" portainer "https://127.0.0.1:9443 (on $LAB)" "$code"
+else
+  printf "  %-15s %s -> %s FAIL\n" portainer "https://127.0.0.1:9443 (on $LAB)" "$code"
+  failed=$((failed+1))
+fi
 
 echo "==> MQTT broker (1883)"
 # Prefer netcat; fall back to bash's built-in /dev/tcp redirection so the
