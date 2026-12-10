@@ -116,6 +116,41 @@ smart-home/
 ssh you@lab "cd /home/you/smart-home && docker compose <subcommand>"
 ```
 
+### Open Portainer
+
+Portainer is published on the box's loopback only (`127.0.0.1:9443`), because it
+mounts `docker.sock` and anyone who reaches its login page is one password away
+from root on the host. It is not reachable from the LAN or the internet. Reach it
+through an SSH tunnel.
+
+From the workstation or a laptop on the home network:
+
+```bash
+ssh -N -L 9443:127.0.0.1:9443 lab
+# then open https://localhost:9443 (self-signed certificate warning is expected)
+# Ctrl+C closes the tunnel
+```
+
+To get the tunnel with every `ssh lab`, add to the `lab` entry in `~/.ssh/config`:
+
+```
+Host lab
+    LocalForward 9443 127.0.0.1:9443
+```
+
+From a phone on the home network: an SSH app with port forwarding (Termius on
+iOS and Android, JuiceSSH on Android). Local port `9443`, destination
+`127.0.0.1:9443` on the `lab` host, then https://localhost:9443 in the browser.
+
+From the internet: not set up, on purpose. If it is ever needed, use Tailscale
+or a Cloudflare Tunnel hostname behind Cloudflare Access (email one-time code).
+Never a port forward on the router.
+
+Check that it is closed from outside: from a phone on mobile data (Wi-Fi off),
+`https://<public IPv4>:9443` and `https://[<box IPv6>]:9443` must time out
+(both did on 2026-12-09, before this change too). From the box,
+`curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:9443` returns 200.
+
 ### Logs
 
 All container stdout/stderr is tagged into journald with the container
