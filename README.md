@@ -84,6 +84,7 @@ smart-home/
 └── scripts/
     ├── init-host.sh           # one-time bootstrap, sudo on lab
     ├── install-backup-timer.sh # one-time, sudo on lab — installs systemd backup timer
+    ├── install-disk-alert.sh  # optional, sudo on lab — email alert for an existing disk-watch timer (Better Stack)
     ├── deploy.sh              # rsync-or-tar + compose up
     ├── update.sh              # backup + pull + recreate
     ├── backup.sh              # ad-hoc backup, run from workstation, scp-style
